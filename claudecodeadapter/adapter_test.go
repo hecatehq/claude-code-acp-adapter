@@ -1450,9 +1450,10 @@ func TestClaudeStreamParserClassifiesProviderTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse returned error: %v", err)
 	}
-	if len(events) != 6 {
-		t.Fatalf("events len = %d, want 6: %#v", len(events), events)
+	if len(events) != 7 || events[4].Update["sessionUpdate"] != "plan" || !reflect.DeepEqual(events[4].Update["entries"], []any{}) {
+		t.Fatalf("want six tool starts and an empty plan replacement, got %#v", events)
 	}
+	events = append(events[:4], events[5:]...)
 	wants := map[string]string{
 		"web-1":    "fetch",
 		"task-1":   "task",

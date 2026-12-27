@@ -6,6 +6,7 @@ package claudecodeadapter
 import (
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -107,6 +108,10 @@ func CommandSpec() *commandbridge.Spec {
 		AuthMethods:             AuthMethods(),
 		IncludeTranscript:       true,
 		BuildPrompt:             PromptCommand,
+		SystemPrompt:            true,
+		SystemPromptOverride:    true,
+		BuildAuthStatus:         authStatusCommand,
+		ParseAuthStatus:         parseAuthStatus,
 		BuildAuthenticate:       AuthenticateCommand,
 		BuildLogout:             LogoutCommand,
 		AuthRequired:            CommandAuthRequired,
@@ -203,6 +208,15 @@ func PromptCommand(session commandbridge.Session, params runtimeacp.PromptParams
 		args = append(args, "--session-id", session.ID)
 	}
 	args = append(args, "--permission-mode", selectedPermissionMode(session))
+	switch session.SystemPromptMode {
+	case "append":
+		args = append(args, "--append-system-prompt", session.SystemPrompt)
+	case "override":
+		args = append(args, "--system-prompt", session.SystemPrompt)
+	case "":
+	default:
+		return adapterprocess.Spec{}, fmt.Errorf("unsupported system prompt mode")
+	}
 	for _, dir := range session.AdditionalDirectories {
 		if dir != "" {
 			args = append(args, "--add-dir", dir)
@@ -233,32 +247,53 @@ func PromptCommand(session commandbridge.Session, params runtimeacp.PromptParams
 }
 
 func LogoutCommand() (adapterprocess.Spec, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return adapterprocess.Spec{}, err
-	}
-	return adapterprocess.Spec{
-		Command: "claude",
-		Args:    []string{"auth", "logout"},
-		Dir:     dir,
-		Env:     claudeProcessEnv(),
-	}, nil
+	return authCommand("auth", "logout")
 }
 
 func AuthenticateCommand(methodID string) (adapterprocess.Spec, error) {
 	if strings.TrimSpace(methodID) != authMethodAgentLogin {
 		return adapterprocess.Spec{}, fmt.Errorf("unsupported auth method %q", methodID)
 	}
+	return authCommand("/login")
+}
+
+func authCommand(args ...string) (adapterprocess.Spec, error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return adapterprocess.Spec{}, err
 	}
 	return adapterprocess.Spec{
 		Command: "claude",
-		Args:    []string{"/login"},
+		Args:    args,
 		Dir:     dir,
 		Env:     claudeProcessEnv(),
 	}, nil
+}
+
+func authStatusCommand() (adapterprocess.Spec, error) {
+	spec, err := authCommand("auth", "status", "--json")
+	spec.StdoutLimit, spec.StderrLimit = 16<<10, 16<<10
+	return spec, err
+}
+
+// Only expose ACP states. Provider status output may contain account details.
+func parseAuthStatus(result adapterprocess.Result, err error) string {
+	if result.StdoutTruncated || result.StderrTruncated {
+		return "unknown"
+	}
+	var exit *adapterprocess.ExitError
+	var status struct {
+		LoggedIn *bool `json:"loggedIn"`
+	}
+	if json.Unmarshal(result.Stdout, &status) == nil && status.LoggedIn != nil {
+		if *status.LoggedIn && err == nil {
+			return "authenticated"
+		}
+		if !*status.LoggedIn && (err == nil || (errors.As(err, &exit) && exit.Code == 1)) {
+			return "unauthenticated"
+		}
+	}
+	return "unknown"
 }
 
 func CommandAuthRequired(result adapterprocess.Result, err error) bool {
