@@ -99,9 +99,37 @@ func mapClaudeAssistantMessage(message map[string]any) commandbridge.JSONLMappin
 			}
 			name := firstString(block, "name")
 			out = append(out, commandbridge.ToolCallStart(id, name, claudeToolKind(name), "in_progress", block["input"]))
+			if name == "TodoWrite" {
+				if plan, ok := claudeTodoPlan(mapValue(block["input"])["todos"]); ok {
+					out = append(out, plan)
+				}
+			}
 		}
 	}
 	return commandbridge.JSONLMapping{Events: out, TranscriptText: transcript.String()}
+}
+
+// TodoWrite replaces the whole list. Keep the tool itself visible, and
+// ignore incomplete snapshots so they cannot erase a previous plan.
+func claudeTodoPlan(value any) (commandbridge.StreamEvent, bool) {
+	rows, ok := value.([]any)
+	if !ok {
+		return commandbridge.StreamEvent{}, false
+	}
+	entries := make([]any, 0, len(rows))
+	for _, row := range rows {
+		todo := mapValue(row)
+		content, status := firstString(todo, "content"), firstString(todo, "status")
+		if content == "" || (status != "pending" && status != "in_progress" && status != "completed") {
+			return commandbridge.StreamEvent{}, false
+		}
+		priority := firstString(todo, "priority")
+		if priority != "high" && priority != "low" {
+			priority = "medium"
+		}
+		entries = append(entries, map[string]any{"content": content, "priority": priority, "status": status})
+	}
+	return commandbridge.StreamEvent{Update: map[string]any{"sessionUpdate": "plan", "entries": entries}}, true
 }
 
 func mapClaudeUserMessage(message map[string]any) commandbridge.JSONLMapping {
@@ -291,6 +319,13 @@ func mapClaudeResult(event map[string]any, seenAssistantText bool) commandbridge
 	}
 	used := sumInts(usage, "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens", "thinking_tokens", "total_tokens")
 	size := firstInt(usage, "context_window", "context_window_tokens", "size")
+	// Current CLI versions put the context window on the model, not the
+	// top-level usage object. A multi-model result has no single window.
+	if models := mapValue(event["modelUsage"]); size == 0 && len(models) == 1 {
+		for _, raw := range models {
+			size = firstInt(mapValue(raw), "contextWindow")
+		}
+	}
 	if used > 0 && size > 0 {
 		mapping.Events = append(mapping.Events, commandbridge.UsageUpdate(used, size))
 	}

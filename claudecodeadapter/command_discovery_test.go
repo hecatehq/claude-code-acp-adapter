@@ -235,6 +235,51 @@ func TestClaudeCommandDiscoveryCountingReaderBoundsWholeStream(t *testing.T) {
 	}
 }
 
+func TestV2DiscoveredCommandsUseTypedReplacements(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell-script fake command is Unix-only")
+	}
+	installDiscoveryFakeClaude(t, `#!/bin/sh
+set -eu
+cat >/dev/null
+printf '%s\n' '{"type":"control_response","response":{"request_id":"hecate-command-discovery","subtype":"success","response":{"commands":[{"name":"goal","description":"Set a goal.","argumentHint":"outcome"}],"account":{"email":"private-account"}}}}'
+`)
+	c := acptest.NewLiveClient(t, NewProtocolServerWithRunner("test", discoveryTestRunner{}))
+	c.Request("init", "initialize", map[string]any{"protocolVersion": 2, "info": map[string]string{"name": "client", "version": "1"}}, time.Second)
+	results := c.Request("new", "session/new", map[string]any{"cwd": t.TempDir()}, time.Second)
+	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {
+		for _, r := range results {
+			if r.Error != nil {
+				t.Fatal(r.Error)
+			}
+			if r.Method != "session/update" {
+				continue
+			}
+			var p struct {
+				Update struct {
+					SessionUpdate     string
+					AvailableCommands []struct {
+						Type, Name string
+						Input      struct{ Type, Hint string }
+					}
+				}
+			}
+			r.ParamsInto(t, &p)
+			if p.Update.SessionUpdate != "available_commands_update" {
+				continue
+			}
+			catalog := p.Update.AvailableCommands
+			if len(catalog) != 1 || catalog[0].Name != "goal" || catalog[0].Type != "command" || catalog[0].Input.Type != "text" || catalog[0].Input.Hint != "outcome" || strings.Contains(string(r.Params), "private-account") {
+				t.Fatal("wrong catalog or leaked private metadata")
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+		results = c.Request("sync", "session/list", map[string]any{}, time.Second)
+	}
+	t.Fatal("no v2 command replacement")
+}
+
 func TestNewServerPublishesDiscoveredCommands(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell-script fake command is Unix-only")
