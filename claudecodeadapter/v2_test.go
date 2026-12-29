@@ -23,7 +23,7 @@ func TestExperimentalV2ProviderPrompt(t *testing.T) {
 		}
 		return adapterprocess.Result{Stdout: []byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"v2 answer"}]}}` + "\n")}, nil
 	})
-	client := acptest.NewLiveClient(t, claudecodeadapter.NewProtocolServerWithRunner("test", runner))
+	client := acptest.NewLiveClient(t, claudecodeadapter.NewProtocolServerWithHostSession("test", runner, "", ""))
 	replies := client.Request("init", "initialize", map[string]any{"protocolVersion": 2, "info": map[string]any{"name": "fixture", "version": "test"}}, time.Second)
 	var init struct {
 		ProtocolVersion int `json:"protocolVersion"`
