@@ -1,0 +1,13 @@
+#!/bin/sh
+# Isolated Claude Code stand-in for the upstream ACP compatibility suite.
+case "$1" in
+  auth) echo '{"loggedIn":true}' ;;
+  --print)
+    for arg in "$@"; do
+      if [ "$arg" = "--bare" ]; then exit 0; fi
+    done
+    /bin/sleep 0.25
+    echo '{"type":"assistant","message":{"content":[{"type":"text","text":"OK"}]}}'
+    ;;
+  *) exit 1 ;;
+esac
