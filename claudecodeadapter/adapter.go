@@ -33,11 +33,12 @@ var claudeSessionIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-
 
 func NewCLISpec(version string, stdin io.Reader, stdout io.Writer, stderr io.Writer) adaptercli.Spec {
 	return adaptercli.Spec{
-		Info:   Info(version),
-		Short:  "ACP adapter for Claude Code",
-		Stdin:  stdin,
-		Stdout: stdout,
-		Stderr: stderr,
+		NegotiateCommand: true,
+		Info:             Info(version),
+		Short:            "ACP adapter for Claude Code",
+		Stdin:            stdin,
+		Stdout:           stdout,
+		Stderr:           stderr,
 		Runtime: adaptercli.RuntimeSpec{
 			InheritEnv: RuntimeEnv(),
 		},
@@ -85,9 +86,23 @@ func NewServerWithRunner(version string, runner commandbridge.Runner) *acp.Serve
 }
 
 // NewProtocolServerWithRunner enables experimental v2 negotiation alongside v1.
+// V2 sessions use private workspace markers in the user's configuration directory.
 // A nil runner uses the standalone fixed-argv provider process boundary.
 func NewProtocolServerWithRunner(version string, runner commandbridge.Runner) *acp.Server {
+	return protocolServer(version, runner, CommandSpec())
+}
+
+// NewProtocolServerWithHostSession lets an embedding host provide its own
+// trusted v2 resume binding. The host must authorize the ID and workspace
+// before constructing the server, and persist or forget the ID itself.
+// Pass empty values when creating a fresh session. No marker files are used.
+func NewProtocolServerWithHostSession(version string, runner commandbridge.Runner, id, cwd string) *acp.Server {
 	spec := CommandSpec()
+	spec.V2Bindings = &hostBinding{id: id, cwd: cwd}
+	return protocolServer(version, runner, spec)
+}
+
+func protocolServer(version string, runner commandbridge.Runner, spec *commandbridge.Spec) *acp.Server {
 	if runner != nil {
 		spec.Runner = runner
 	}
@@ -101,6 +116,7 @@ func Options() []acp.Option {
 func CommandSpec() *commandbridge.Spec {
 	return &commandbridge.Spec{
 		NewID:                   newClaudeSessionID,
+		V2Bindings:              sessionMarkers{},
 		LoadUnknownSessions:     true,
 		Options:                 ConfigOptions(),
 		DiscoverCommands:        discoverAvailableCommands,

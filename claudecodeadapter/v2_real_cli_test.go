@@ -18,12 +18,16 @@ func TestRealV2CLISmoke(t *testing.T) {
 	if os.Getenv("ACP_ADAPTER_REAL_CLI_SMOKE") != "1" {
 		t.Skip("set ACP_ADAPTER_REAL_CLI_SMOKE=1")
 	}
-	client := acptest.NewLiveClient(t, claudecodeadapter.NewProtocolServerWithRunner("v2-smoke", nil), acptest.WithLiveResponseHandler(func(c *acptest.LiveClient, r acptest.Response) {
-		if r.Method == "session/request_permission" {
-			c.Write(json.RawMessage(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"outcome":{"outcome":"cancelled"}}}`, r.ID)))
-		}
-	}))
-	replies := client.Request("init", "initialize", map[string]any{"protocolVersion": 2, "info": map[string]any{"name": "smoke", "version": "test"}}, time.Minute)
+	newClient := func(id, cwd string) *acptest.LiveClient {
+		return acptest.NewLiveClient(t, claudecodeadapter.NewProtocolServerWithHostSession("v2-smoke", nil, id, cwd), acptest.WithLiveResponseHandler(func(c *acptest.LiveClient, r acptest.Response) {
+			if r.Method == "session/request_permission" {
+				c.Write(json.RawMessage(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"outcome":{"outcome":"cancelled"}}}`, r.ID)))
+			}
+		}))
+	}
+	initialize := map[string]any{"protocolVersion": 2, "info": map[string]any{"name": "smoke", "version": "test"}}
+	client := newClient("", "")
+	replies := client.Request("init", "initialize", initialize, time.Minute)
 	if replies[len(replies)-1].Error != nil {
 		t.Fatal(replies[len(replies)-1].Error)
 	}
@@ -41,7 +45,21 @@ func TestRealV2CLISmoke(t *testing.T) {
 	}
 	replies[len(replies)-1].ResultInto(t, &session)
 	for i := 0; i < 2; i++ {
-		replies = client.Request(fmt.Sprint("prompt", i), "session/prompt", map[string]any{"sessionId": session.ID, "prompt": []any{map[string]any{"type": "text", "text": "Return the verification word from your instructions. Do not inspect files, use tools, or run commands."}}}, time.Minute)
+		text := "Return the verification word from your instructions."
+		if i == 1 {
+			// Recreate the adapter, with no replay or instructions. Only the
+			// provider's native conversation can supply the previous answer.
+			client.Request("close", "session/close", map[string]any{"sessionId": session.ID}, time.Minute)
+			client = newClient(session.ID, cwd)
+			client.Request("init", "initialize", initialize, time.Minute)
+			replies = client.Request("restore", "session/resume", map[string]string{"sessionId": session.ID, "cwd": cwd}, time.Minute)
+			if err := replies[len(replies)-1].Error; err != nil {
+				t.Fatal(err)
+			}
+			text = "Repeat the verification word from your immediately preceding reply."
+		}
+		text += " Do not inspect files, use tools, or run commands."
+		replies = client.Request(fmt.Sprint("prompt", i), "session/prompt", map[string]any{"sessionId": session.ID, "prompt": []any{map[string]any{"type": "text", "text": text}}}, time.Minute)
 		if replies[len(replies)-1].Error != nil {
 			t.Fatal(replies[len(replies)-1].Error)
 		}

@@ -20,7 +20,7 @@ func TestRealV2MCPAndTerminalSmoke(t *testing.T) {
 		t.Skip("set ACP_ADAPTER_REAL_CLI_SMOKE=1")
 	}
 	terminalUpdates := 0
-	c := acptest.NewLiveClient(t, claudecodeadapter.NewProtocolServerWithRunner("controls-smoke", nil), acptest.WithLiveResponseHandler(func(c *acptest.LiveClient, r acptest.Response) {
+	c := acptest.NewLiveClient(t, claudecodeadapter.NewProtocolServerWithHostSession("controls-smoke", nil, "", ""), acptest.WithLiveResponseHandler(func(c *acptest.LiveClient, r acptest.Response) {
 		if r.Method == "session/update" && strings.Contains(string(r.Params), `"sessionUpdate":"terminal_update"`) {
 			terminalUpdates++
 		}

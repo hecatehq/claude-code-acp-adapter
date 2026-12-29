@@ -20,7 +20,7 @@ func TestV2MCPConfigAndTerminalForwarding(t *testing.T) {
 		captured <- s.Args
 		return adapterprocess.Result{Stdout: []byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"controls ok"}]}}` + "\n")}, nil
 	})
-	c := acptest.NewLiveClient(t, claudecodeadapter.NewProtocolServerWithRunner("controls", runner), acptest.WithLiveResponseHandler(func(c *acptest.LiveClient, r acptest.Response) {
+	c := acptest.NewLiveClient(t, claudecodeadapter.NewProtocolServerWithHostSession("controls", runner, "", ""), acptest.WithLiveResponseHandler(func(c *acptest.LiveClient, r acptest.Response) {
 		if r.Method == "session/update" && strings.Contains(string(r.Params), `"sessionUpdate":"terminal_update"`) {
 			terminalUpdates++
 		}

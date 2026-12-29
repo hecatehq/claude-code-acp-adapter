@@ -39,7 +39,7 @@ func TestV2AuthStateIsCoarse(t *testing.T) {
 		}
 		return adapterprocess.Result{Stdout: []byte("private-account")}, nil
 	})
-	c := acptest.NewLiveClient(t, claudecodeadapter.NewProtocolServerWithRunner("test", runner))
+	c := acptest.NewLiveClient(t, claudecodeadapter.NewProtocolServerWithHostSession("test", runner, "", ""))
 	init := c.Request("i", "initialize", map[string]any{"protocolVersion": 2, "info": map[string]string{"name": "client", "version": "1"}}, time.Second)
 	var hello struct {
 		AuthMethods  []struct{ Type, MethodID string }
@@ -103,7 +103,7 @@ func TestV2InstructionsAndProviderEvents(t *testing.T) {
 {"type":"result","usage":{"input_tokens":10,"output_tokens":5},"modelUsage":{"m":{"contextWindow":100}}}
 `)}, nil
 	})
-	client := acptest.NewLiveClient(t, claudecodeadapter.NewProtocolServerWithRunner("test", runner))
+	client := acptest.NewLiveClient(t, claudecodeadapter.NewProtocolServerWithHostSession("test", runner, "", ""))
 	client.Request("i", "initialize", map[string]any{"protocolVersion": 2, "info": map[string]string{"name": "test", "version": "1"}}, time.Second)
 	system := map[string]any{"mode": "append", "content": []any{map[string]string{"type": "text", "text": "private instructions"}}}
 	setup := map[string]any{"cwd": cwd, "additionalDirectories": []string{root}, "systemPrompt": system}

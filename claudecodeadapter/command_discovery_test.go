@@ -244,7 +244,7 @@ set -eu
 cat >/dev/null
 printf '%s\n' '{"type":"control_response","response":{"request_id":"hecate-command-discovery","subtype":"success","response":{"commands":[{"name":"goal","description":"Set a goal.","argumentHint":"outcome"}],"account":{"email":"private-account"}}}}'
 `)
-	c := acptest.NewLiveClient(t, NewProtocolServerWithRunner("test", discoveryTestRunner{}))
+	c := acptest.NewLiveClient(t, NewProtocolServerWithHostSession("test", discoveryTestRunner{}, "", ""))
 	c.Request("init", "initialize", map[string]any{"protocolVersion": 2, "info": map[string]string{"name": "client", "version": "1"}}, time.Second)
 	results := c.Request("new", "session/new", map[string]any{"cwd": t.TempDir()}, time.Second)
 	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {

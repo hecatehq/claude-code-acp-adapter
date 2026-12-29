@@ -195,14 +195,17 @@ preserve or deliberately replace.
 
 ### Experimental ACP v2
 
-Pass `--experimental-acp-v2` to enable v1/v2 connection negotiation. Embedding
-hosts can use `NewProtocolServerWithRunner` with their existing process runner.
-Stable v1 remains the default. The native command bridge follows the
+The native adapter negotiates on `initialize`. A v1 client stays on v1.
+A client requesting version 2 or higher gets v2. Pass
+`--experimental-acp-v2=false` to limit the adapter to v1.
+Embedding hosts can use `NewProtocolServerWithRunner` to negotiate, or
+`NewServerWithRunner` for v1 only. The native command bridge follows the
 [ACP v2 migration guide](https://agentclientprotocol.com/protocol/v2/migration)
 at schema v2.0.0-beta.9.
 
-With `--runtime-binary` and `--runtime-workdir`, the same opt-in flag lets a
-trusted ACP runtime negotiate directly with the client. The runtime receives
+With `--runtime-binary` and `--runtime-workdir`, explicitly pass
+`--experimental-acp-v2` to let a trusted runtime negotiate directly with the
+client. The runtime receives
 the Claude environment allowlist and the client's ACP messages, including
 credentials in MCP configuration. Enable v2 on the runtime as needed.
 Permission requests and updates can arrive after a prompt response.
@@ -221,9 +224,29 @@ Without the flag, the existing v1 runtime bridge is unchanged.
   terminal. Terminal input and independent control of provider-internal jobs
   are unavailable.
 - Use `auth/login` with `agent-login`, `auth/logout` or read `auth/status`.
-  Only the sign-in state is returned. Unrecognized or truncated status output
-  produces `unknown`.
+  Signed-in responses include an active `Default credential` label. Personal
+  account details stay local. Unrecognized or truncated status output produces
+  `unknown`.
+
+For a standalone v2 session the ACP ID is Claude's native UUID. Retain the ID
+to resume after restarting the adapter. The adapter verifies the original
+workspace using a private marker in `claude-code-acp-adapter` under the user
+configuration directory. Its name is derived from the UUID and
+`CLAUDE_CONFIG_DIR`. Its contents are a SHA-256 digest of the workspace path.
+`session/delete` removes the marker and leaves Claude's own history alone.
+A private, writable user configuration directory is required. Hosts with a
+trusted session store can use `NewProtocolServerWithHostSession` to supply
+one authorized UUID and workspace without writing markers.
+
+On restart, supply the session settings again. Replay and prompt insertion
+keys are in memory. The next turn uses Claude's `--resume`. If Claude has no
+history for that UUID, start a new session explicitly. The adapter never
+automatically repeats a prompt.
+
+Linux CI runs the pinned upstream [ACP TCK](https://github.com/agentclientprotocol/acp-tck)
+against the native binary with an isolated home and a fixture CLI. It checks
+the JSON report for failures, including advisory failures.
 
 Run `make real-cli-smoke-v2` with a signed-in CLI to exercise read-only auth
-status, two instructed turns and an isolated MCP echo tool. This makes live
-provider requests and uses temporary workspaces.
+status, a conversation across a server restart and an isolated MCP echo tool.
+This makes live provider requests and uses temporary workspaces.
